@@ -77,16 +77,25 @@ map<UINT, LPCTSTR> menuData = {
 
 LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam) {
 	static UINT taskbarCreated;
+	const UINT_PTR HOOK_HEALTH_TIMER = 1;  // Timer ID for hook health check
 
 	switch (message) {
 	case WM_CREATE:
 		taskbarCreated = RegisterWindowMessage(_T("TaskbarCreated"));
 		// Register for session change notifications to handle lock/unlock
 		WTSRegisterSessionNotification(hWnd, NOTIFY_FOR_THIS_SESSION);
+		// Set up a 10-second timer to periodically fix stuck keyboard hooks
+		SetTimer(hWnd, HOOK_HEALTH_TIMER, 10000, NULL);
 		break;
 	case WM_WTSSESSION_CHANGE:
 		// Reinitialize keyboard hooks on session unlock (wParam == WTS_SESSION_UNLOCK)
 		if (wParam == WTS_SESSION_UNLOCK) {
+			OpenKeyManager::reinitHooks();
+		}
+		break;
+	case WM_TIMER:
+		// Periodic hook health check - reinitialize hooks to fix random stuck issues
+		if (wParam == HOOK_HEALTH_TIMER) {
 			OpenKeyManager::reinitHooks();
 		}
 		break;
@@ -185,6 +194,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam) 
 	case WM_DESTROY:
 		// Unregister session change notifications
 		WTSUnRegisterSessionNotification(hWnd);
+		// Kill the health check timer
+		KillTimer(hWnd, HOOK_HEALTH_TIMER);
 		return DefWindowProc(hWnd, message, wParam, lParam);
 	}
 	return 0;
