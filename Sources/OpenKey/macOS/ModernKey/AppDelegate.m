@@ -138,7 +138,10 @@ extern bool convertToolDontAlertWhenCompleted;
             if (w == self->_mainWC.window) { self->_mainWC = nil; viewController = nil; }
             else if (w == self->_macroWC.window) self->_macroWC = nil;
             else if (w == self->_convertWC.window) self->_convertWC = nil;
-            else if (w == self->_aboutWC.window) self->_aboutWC = nil;        });
+            else if (w == self->_aboutWC.window) self->_aboutWC = nil;
+            else return;
+            if (!self->_mainWC && !self->_macroWC && !self->_convertWC && !self->_aboutWC) [self relaunchQuietly];
+        });
     }];
     
     //set quick tooltip
@@ -197,7 +200,7 @@ extern bool convertToolDontAlertWhenCompleted;
             [self onControlPanelSelected];
         } else {
             NSInteger showui = [[NSUserDefaults standardUserDefaults] integerForKey:@"ShowUIOnStartup"];
-            if (showui == 1) {
+            if (showui == 1 && ![[NSProcessInfo processInfo].arguments containsObject:@"--no-ui"]) {
                 [self onControlPanelSelected];
             }
         }
@@ -220,6 +223,16 @@ extern bool convertToolDontAlertWhenCompleted;
     [appDelegate setRunOnStartup:val];
 
     [self startSecureInputMonitor];
+}
+
+// AppKit keeps ~16 MB of window caches until exit, so restart (without UI) once the last settings window closes.
+-(void)relaunchQuietly {
+    NSString *cmd = [NSString stringWithFormat:@"while kill -0 %d 2>/dev/null; do sleep 0.1; done; open -g \"$0\" --args --no-ui", getpid()];
+    NSTask *task = [[NSTask alloc] init];
+    task.launchPath = @"/bin/sh";
+    task.arguments = @[@"-c", cmd, [[NSBundle mainBundle] bundlePath]];
+    [task launch];
+    [NSApp terminate:nil];
 }
 
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)flag {
