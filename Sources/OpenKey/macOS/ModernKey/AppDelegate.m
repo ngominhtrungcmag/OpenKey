@@ -130,6 +130,16 @@ extern bool convertToolDontAlertWhenCompleted;
     appDelegate = self;
     
     [self registerSupportedNotification];
+
+    // Free settings windows when closed; they hold most of the app's RAM. Async: don't dealloc mid-close.
+    [[NSNotificationCenter defaultCenter] addObserverForName:NSWindowWillCloseNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+        NSWindow *w = note.object;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (w == self->_mainWC.window) { self->_mainWC = nil; viewController = nil; }
+            else if (w == self->_macroWC.window) self->_macroWC = nil;
+            else if (w == self->_convertWC.window) self->_convertWC = nil;
+            else if (w == self->_aboutWC.window) self->_aboutWC = nil;        });
+    }];
     
     //set quick tooltip
     [[NSUserDefaults standardUserDefaults] setObject: [NSNumber numberWithInt: 50]
