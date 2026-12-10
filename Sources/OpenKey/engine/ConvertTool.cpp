@@ -50,7 +50,7 @@ static Uint16 getUnicodeCompoundMarkIndex(const Uint16& mark) {
 
 string convertUtil(const string& sourceString) {
     wstring data = utf8ToWideString(sourceString);
-    Uint16 sourceCharCode = 0, target;
+    Uint16 target;
     int codeTableRow, codeTableCol;
     vector<wchar_t> _temp;
     bool hasBreak = false;

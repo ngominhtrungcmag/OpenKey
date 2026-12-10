@@ -394,17 +394,12 @@ extern bool convertToolDontAlertWhenCompleted;
 }
 
 -(void)setRunOnStartup:(BOOL)val {
-    // The OpenKeyHelper login item is not built/embedded in the project, so SMLoginItemSetEnabled does nothing; register the main app itself on macOS 13+.
-    if (@available(macOS 13.0, *)) {
-        SMAppService *svc = [SMAppService mainAppService];
-        NSError *err = nil;
-        if (val && svc.status != SMAppServiceStatusEnabled) [svc registerAndReturnError:&err];
-        else if (!val && svc.status == SMAppServiceStatusEnabled) [svc unregisterAndReturnError:&err];
-        if (err) NSLog(@"OpenKey: run-on-startup failed: %@", err);
-        return;
-    }
-    CFStringRef appId = (__bridge CFStringRef)@"com.tuyenmai.OpenKeyHelper";
-    SMLoginItemSetEnabled(appId, val);
+    // OpenKey ships without a login helper, so register the main app itself.
+    SMAppService *svc = [SMAppService mainAppService];
+    NSError *err = nil;
+    if (val && svc.status != SMAppServiceStatusEnabled) [svc registerAndReturnError:&err];
+    else if (!val && svc.status == SMAppServiceStatusEnabled) [svc unregisterAndReturnError:&err];
+    if (err) NSLog(@"OpenKey: run-on-startup failed: %@", err);
 }
 
 -(void)setGrayIcon:(BOOL)val {
