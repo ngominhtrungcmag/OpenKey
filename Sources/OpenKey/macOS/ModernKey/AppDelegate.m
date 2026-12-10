@@ -97,6 +97,7 @@ extern bool convertToolDontAlertWhenCompleted;
     NSMenuItem* mnuSecureInputSource;
     NSMenuItem* mnuSecureInputWindow;
     NSMenuItem* mnuSecureInputFocusApp;
+NSMenuItem* mnuSecureInputRelaunchApp;
     NSMenuItem* mnuSecureInputSeparator;
     NSTimer* _secureInputTimer;
     OpenKeySecureInputInfo* _secureInputInfo;
@@ -276,6 +277,11 @@ extern bool convertToolDontAlertWhenCompleted;
                                                 action:@selector(onFocusSecureInputApp)
                                          keyEquivalent:@""];
     mnuSecureInputFocusApp.hidden = YES;
+
+    mnuSecureInputRelaunchApp = [theMenu addItemWithTitle:@""
+                                                   action:@selector(onRelaunchSecureInputApp)
+                                            keyEquivalent:@""];
+    mnuSecureInputRelaunchApp.hidden = YES;
 
     mnuSecureInputSeparator = [NSMenuItem separatorItem];
     mnuSecureInputSeparator.hidden = YES;
@@ -758,6 +764,7 @@ extern bool convertToolDontAlertWhenCompleted;
     if (!active) {
         mnuSecureInputWindow.hidden = YES;
         mnuSecureInputFocusApp.hidden = YES;
+        mnuSecureInputRelaunchApp.hidden = YES;
         return;
     }
 
@@ -765,6 +772,7 @@ extern bool convertToolDontAlertWhenCompleted;
         mnuSecureInputSource.title = [NSString stringWithFormat:@"   macOS báo: loginwindow (PID %d) — kiểm tra ô mật khẩu trình duyệt!", _secureInputInfo.pid];
         mnuSecureInputWindow.hidden = YES;
         mnuSecureInputFocusApp.hidden = YES;
+        mnuSecureInputRelaunchApp.hidden = YES;
     } else {
         NSString *tag = @"";
         if (_secureInputInfo.detectedByPasswordField) {
@@ -784,8 +792,11 @@ extern bool convertToolDontAlertWhenCompleted;
         if (_secureInputInfo.pid > 0) {
             mnuSecureInputFocusApp.title = [NSString stringWithFormat:@"   → Mở cửa sổ %@", _secureInputInfo.appName];
             mnuSecureInputFocusApp.hidden = NO;
+            mnuSecureInputRelaunchApp.title = [NSString stringWithFormat:@"   ↻ Thoát & mở lại %@", _secureInputInfo.appName];
+            mnuSecureInputRelaunchApp.hidden = ([NSRunningApplication runningApplicationWithProcessIdentifier:_secureInputInfo.pid].bundleURL == nil);
         } else {
             mnuSecureInputFocusApp.hidden = YES;
+            mnuSecureInputRelaunchApp.hidden = YES;
         }
     }
 }
@@ -799,6 +810,45 @@ extern bool convertToolDontAlertWhenCompleted;
         [app activateWithOptions:(NSApplicationActivateAllWindows | NSApplicationActivateIgnoringOtherApps)];
     }
     [self hideSecureInputToast];
+}
+
+// Only the app that enabled Secure Input can release it, so quitting it is the reliable fix for a stuck one (e.g. Chrome).
+-(void)onRelaunchSecureInputApp {
+    if (_secureInputInfo == nil || !_secureInputInfo.enabled || _secureInputInfo.pid <= 0 || _secureInputInfo.isLoginWindow) {
+        return;
+    }
+    NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:_secureInputInfo.pid];
+    NSURL *appURL = app.bundleURL;
+    if (app == nil || appURL == nil || app.processIdentifier == [[NSProcessInfo processInfo] processIdentifier]) {
+        return;
+    }
+    [self hideSecureInputToast];
+
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.alertStyle = NSAlertStyleWarning;
+    alert.messageText = [NSString stringWithFormat:@"Thoát và mở lại %@?", app.localizedName];
+    alert.informativeText = @"Ứng dụng sẽ được thoát bình thường (như ⌘Q) rồi mở lại để nhả Secure Input. Nội dung chưa lưu (ví dụ form đang điền) có thể bị mất.";
+    [alert addButtonWithTitle:@"Thoát & mở lại"];
+    [alert addButtonWithTitle:@"Huỷ"];
+    [NSApp activateIgnoringOtherApps:YES];
+    if ([alert runModal] != NSAlertFirstButtonReturn) {
+        return;
+    }
+
+    [app terminate];
+    // Poll instead of KVO: the app may show its own quit confirmation, so give the user time to answer it.
+    __block int ticks = 0;
+    [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer * _Nonnull timer) {
+        if (!app.terminated) {
+            if (++ticks >= 60) [timer invalidate]; // user cancelled the quit, or the app hung: give up after 30s
+            return;
+        }
+        [timer invalidate];
+        [[NSWorkspace sharedWorkspace] openApplicationAtURL:appURL
+                                              configuration:[NSWorkspaceOpenConfiguration configuration]
+                                          completionHandler:nil];
+        [self checkSecureInputNow];
+    }];
 }
 
 -(void)onShowSecureInputDetails {
