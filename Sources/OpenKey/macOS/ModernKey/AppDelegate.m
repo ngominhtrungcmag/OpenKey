@@ -646,12 +646,12 @@ extern bool convertToolDontAlertWhenCompleted;
 
 -(void)startSecureInputMonitor {
     [self stopSecureInputMonitor];
-    _secureInputTimer = [NSTimer scheduledTimerWithTimeInterval:1.5
+    _secureInputTimer = [NSTimer scheduledTimerWithTimeInterval:5.0
                                                         repeats:YES
                                                           block:^(NSTimer * _Nonnull timer) {
         [self checkSecureInputNow];
     }];
-    _secureInputTimer.tolerance = 0.5;
+    _secureInputTimer.tolerance = 2.0; // shortcut: macOS has no Secure Input notification; app/space/wake/menu-open already trigger an immediate check
     [self checkSecureInputNow];
 }
 
