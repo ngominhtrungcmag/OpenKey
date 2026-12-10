@@ -58,7 +58,7 @@ extern "C" {
     NSArray* _unicodeCompoundApp = @[@"com.apple.",
                                      @"com.google.Chrome", @"com.brave.Browser",
                                      @"com.microsoft.edgemac.Dev", @"com.microsoft.edgemac.Beta", @"com.microsoft.Edge.Dev", @"com.microsoft.Edge"];
-    NSArray* _recommendWorkaroundDisabledApp = @[@"com.apple.Spotlight"];
+    NSArray* _recommendWorkaroundDisabledApp = @[@"com.apple.Spotlight", @"com.apple.campo"];
     
     CGEventSourceRef myEventSource = NULL;
     vKeyHookState* pData;
@@ -96,7 +96,17 @@ extern "C" {
     BOOL _currentInputSourceIsEnglish = YES;
     bool _tisObserverRegistered = false;
 
+    static inline NSString* CurrentTargetApp();
+
     static inline void PostTapEvent(CGEventRef ev) {
+        // Spotlight (com.apple.campo) is a non-activating panel: pid-targeted events land in the previously
+        // frontmost app. Post it like real hardware keys so the key window gets them.
+        if ([CurrentTargetApp() isEqualToString:@"com.apple.campo"] || [CurrentTargetApp() isEqualToString:@"com.apple.Spotlight"]) {
+            CGEventSetIntegerValueField(ev, kCGEventTargetUnixProcessID, 0);
+            CGEventSetIntegerValueField(ev, kCGEventTargetProcessSerialNumber, 0);
+            CGEventPost(kCGHIDEventTap, ev);
+            return;
+        }
         CGEventSetIntegerValueField(ev, kCGEventTargetUnixProcessID, _targetUnixPid);
         CGEventSetIntegerValueField(ev, kCGEventTargetProcessSerialNumber, _targetPsn);
         CGEventTapPostEvent(_proxy, ev);
@@ -255,15 +265,58 @@ extern "C" {
         return false;
     }
 
+    BOOL isSpotlightVisibleUncached() {
+        // Only treat Spotlight as active when its window is ACTUALLY visible and on top,
+        // not merely present on screen. A closed/fading Spotlight window can linger in the
+        // window list with alpha 0; using it there makes OpenKey wrongly switch to the
+        // selection-replacement path in other apps, which duplicates characters. We require:
+        //  - alpha > 0 (window is really being drawn, not mid fade-out / stale)
+        //  - window layer > 0 (Spotlight's panel floats above normal app windows)
+        NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
+                                                                        kCGNullWindowID));
+        for (NSDictionary *window in windows) {
+            if (![[window objectForKey:(__bridge NSString *)kCGWindowOwnerName] isEqualToString:@"Spotlight"])
+                continue;
+
+            // Skip windows that are not actually being drawn (alpha == 0 => stale/fading).
+            NSNumber* alpha = [window objectForKey:(__bridge NSString *)kCGWindowAlpha];
+            if (alpha != nil && [alpha doubleValue] <= 0.0)
+                continue;
+
+            // Spotlight's search field floats above normal app windows (layer > 0).
+            // Leftover / background Spotlight layers sit at the normal window level (0)
+            // or below; only the actual floating search panel should count.
+            NSNumber* layer = [window objectForKey:(__bridge NSString *)kCGWindowLayer];
+            if (layer != nil && [layer intValue] <= 0)
+                continue;
+
+            return true;
+        }
+        return false;
+    }
+
+    // #340 removed per-key window queries to avoid IPC stalls; cache for 0.25s.
+    BOOL isSpotlightVisible() {
+        static CFAbsoluteTime lastCheck = 0;
+        static BOOL lastResult = NO;
+        CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+        if (now - lastCheck > 0.25) {
+            lastResult = isSpotlightVisibleUncached();
+            lastCheck = now;
+        }
+        return lastResult;
+    }
+
     BOOL shouldUseRecommendWorkaround(NSString* topApp) {
         if (!vFixRecommendBrowser) return false;
+        if (isSpotlightVisible()) return false;
         if (topApp == nil) return true;
         return ![_recommendWorkaroundDisabledApp containsObject:topApp];
     }
 
     BOOL shouldUseSelectionReplacement(NSString* topApp) {
         if (topApp == nil) return false;
-        return [_recommendWorkaroundDisabledApp containsObject:topApp];
+        return isSpotlightVisible() || [_recommendWorkaroundDisabledApp containsObject:topApp];
     }
     
     void saveSmartSwitchKeyData() {
