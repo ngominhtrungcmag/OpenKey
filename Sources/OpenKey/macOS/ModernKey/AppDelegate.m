@@ -536,8 +536,13 @@ NSMenuItem* mnuSecureInputRelaunchApp;
 }
 
 - (void)onInputTypeSelectedIndex:(int)index {
+    BOOL inputTypeChanged = vInputType != index;
     [[NSUserDefaults standardUserDefaults] setInteger:index forKey:@"InputType"];
     vInputType = index;
+    // Do not carry the partially typed word across input methods. The engine's
+    // interpretation of its buffered keys depends on vInputType, so keeping the
+    // old session can make the first keys after switching a mode get swallowed.
+    if (inputTypeChanged) RequestNewSession();
     [self fillData];
     [viewController fillData];
 }
