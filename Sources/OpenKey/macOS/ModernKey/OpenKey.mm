@@ -14,6 +14,7 @@
 #import "OpenKeyManager.h"
 #import "OpenKey-Swift.h"
 
+#define KEY_GLOBE 179 //Globe key on Apple keyboards, no kVK_ constant
 #define FRONT_APP CurrentTargetApp()
 #define OTHER_CONTROL_KEY (_flag & kCGEventFlagMaskCommand) || (_flag & kCGEventFlagMaskControl) || \
                             (_flag & kCGEventFlagMaskAlternate) || (_flag & kCGEventFlagMaskSecondaryFn) || \
@@ -306,6 +307,10 @@ extern "C" {
             if (layer != nil && [layer intValue] <= 0)
                 continue;
 
+            // The Spotlight menu bar icon is always on screen.
+            if ([layer intValue] == CGWindowLevelForKey(kCGStatusWindowLevelKey))
+                continue;
+
             return true;
         }
         return false;
@@ -347,9 +352,9 @@ extern "C" {
         _languageTemp = getAppInputMethodStatus(string(_frontMostApp.UTF8String), vLanguage | (vCodeTable << 1));
         if ((_languageTemp & 0x01) != vLanguage) { //for input method
             if (_languageTemp != -1) {
-                vLanguage = _languageTemp;
+                vLanguage = _languageTemp & 0x01; //upper bits are the code table
                 [appDelegate onImputMethodChanged:NO];
-                startNewSession();
+                RequestNewSession();
             } else {
                 saveSmartSwitchKeyData();
             }
@@ -558,6 +563,13 @@ extern "C" {
         CFRelease(eventVkeyUp);
     }
     
+    //Caps Lock only changes letters: "," must not be sent back as "<"
+    static inline Uint32 CurrentKeyWithCaps() {
+        const bool isCaps = (_flag & kCGEventFlagMaskShift) ||
+                            ((_flag & kCGEventFlagMaskAlphaShift) && isalpha(keyCodeToCharacter(_keycode)));
+        return _keycode | (isCaps ? CAPS_MASK : 0);
+    }
+
     void SendNewCharString(const bool& dataFromMacro=false, const Uint16& offset=0) {
         _j = 0;
         _newCharSize = dataFromMacro ? pData->macroData.size() : pData->newCharCount;
@@ -597,7 +609,6 @@ extern "C" {
                             if (vCodeTable == 2) //VNI
                                 InsertKeyLength(2);
                             _newCharString[_j++] = _newCharHi;
-                            _newCharSize++;
                         } else {
                             if (vCodeTable == 2) //VNI
                                 InsertKeyLength(1);
@@ -610,7 +621,6 @@ extern "C" {
                         InsertKeyLength(_newCharHi > 0 ? 2 : 1);
                         _newCharString[_j++] = _newChar;
                         if (_newCharHi > 0) {
-                            _newCharSize++;
                             _newCharString[_j++] = _unicodeCompoundMark[_newCharHi - 1];
                         }
                         
@@ -621,8 +631,7 @@ extern "C" {
         
         if (!_willContinuteSending && (pData->code == vRestore || pData->code == vRestoreAndStartNewSession)) { //if is restore
             if (keyCodeToCharacter(_keycode) != 0) {
-                _newCharSize++;
-                _newCharString[_j++] = keyCodeToCharacter(_keycode | ((_flag & kCGEventFlagMaskAlphaShift) || (_flag & kCGEventFlagMaskShift) ? CAPS_MASK : 0));
+                _newCharString[_j++] = keyCodeToCharacter(CurrentKeyWithCaps());
                 if (IS_DOUBLE_CODE(vCodeTable)) {
                     InsertKeyLength(1);
                 }
@@ -636,15 +645,16 @@ extern "C" {
         
         _newEventDown = CGEventCreateKeyboardEvent(myEventSource, 0, true);
         _newEventUp = CGEventCreateKeyboardEvent(myEventSource, 0, false);
-        SetEventText(_newEventDown, _willContinuteSending ? 16 : _newCharSize - offset, _newCharString);
-        SetEventText(_newEventUp, _willContinuteSending ? 16 : _newCharSize - offset, _newCharString);
+        //_j can be 17: a two-unit character (letter + mark) must not be cut
+        SetEventText(_newEventDown, _j, _newCharString);
+        SetEventText(_newEventUp, _j, _newCharString);
         PostTapEvent(_newEventDown);
         PostTapEvent(_newEventUp);
         CFRelease(_newEventDown);
         CFRelease(_newEventUp);
 
         if (_willContinuteSending) {
-            SendNewCharString(dataFromMacro, dataFromMacro ? _k : 16);
+            SendNewCharString(dataFromMacro, dataFromMacro ? _k : pData->newCharCount - 1 - _k);
         }
         
         //the case when hCode is vRestore or vRestoreAndStartNewSession, the word is invalid and last key is control key such as TAB, LEFT ARROW, RIGHT ARROW,...
@@ -681,7 +691,7 @@ extern "C" {
         if (HAS_BEEP(vSwitchKeyStatus))
             NSBeep();
         [appDelegate onImputMethodChanged:YES];
-        startNewSession();
+        RequestNewSession(); //keys typed in English mode are unknown, so the previous word can't be edited anymore
     }
     
     void handleMacro() {
@@ -757,6 +767,10 @@ extern "C" {
         
         _flag = CGEventGetFlags(event);
         _keycode = (CGKeyCode)CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode);
+        
+        //the Globe key also sends its own key event: it is not text and must not start the next word
+        if (_keycode == KEY_GLOBE && (type == kCGEventKeyDown || type == kCGEventKeyUp))
+            return event;
         
         if (type == kCGEventKeyDown && vPerformLayoutCompat) {
             // If conversion fail, use current keycode
@@ -929,7 +943,7 @@ extern "C" {
                 }
                 
                 //send backspace
-                if (pData->backspaceCount > 0 && pData->backspaceCount < MAX_BUFF) {
+                if (pData->backspaceCount > 0) {
                     for (_i = 0; _i < pData->backspaceCount; _i++) {
                         SendBackspace();
                     }
@@ -945,7 +959,7 @@ extern "C" {
                         }
                     }
                     if (pData->code == vRestore || pData->code == vRestoreAndStartNewSession) {
-                        SendKeyCode(_keycode | ((_flag & kCGEventFlagMaskAlphaShift) || (_flag & kCGEventFlagMaskShift) ? CAPS_MASK : 0));
+                        SendKeyCode(CurrentKeyWithCaps());
                     }
                     if (pData->code == vRestoreAndStartNewSession) {
                         startNewSession();

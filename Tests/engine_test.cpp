@@ -1,4 +1,6 @@
 #include "Engine.h"
+#include "Macro.h"
+#include "Vietnamese.h"
 
 #include <cassert>
 #include <iostream>
@@ -36,6 +38,9 @@ struct TestCase {
     vKeyInputType inputType;
     std::string_view input;
     const char* expected;
+    bool checkSpelling = true;
+    bool restoreIfWrong = false;
+    bool useMacro = false;
 };
 
 constexpr TestCase tests[] = {
@@ -56,25 +61,58 @@ constexpr TestCase tests[] = {
     {vVNI, "d9", "đ"},
     {vVNI, "a8", "ă"},
     {vVNI, "o7", "ơ"},
+
+    // '<' is Backspace. Keys of deleted characters must not come back when a wrong word is restored.
+    {vTelex, "chuws<ajk ", "chajk ", true, true},
+    {vTelex, "dduwowcj<<k ", "dduwk ", true, true},
+    {vTelex, "test <am ", "testam ", true, true},
+    {vTelex, "vieetj <<n ", "viện ", true, true},
+    {vTelex, "thaaa<<aa", "thâ", false},
+
+    // Every typed key comes back, also when a mark was typed twice.
+    {vTelex, "sweet sweeten anagram amass ", "sweet sweeten anagram amass ", true, true},
+    {vTelex, "abcdefghijklmnopqrstuvwxyzabcdaas ", "abcdefghijklmnopqrstuvwxyzabcdaas ", true, true},
+
+    // Repeated vowels keep the mark in place.
+    {vTelex, "ddufuu", "đùuu", false},
+    {vTelex, "mayfy", "màyy"},
+    {vTelex, "gifii", "gìii"},
+    {vTelex, "xooongf", "xoòng"},
+
+    // A VNI digit which can't be applied is a normal character.
+    {vVNI, "d9ot87", "đot87"},
+    {vVNI, "a8n76", "ăn76"},
+    {vVNI, "a71", "a71"},
+
+    // The screen must match the word kept by the engine.
+    {vTelex, "aasa", "áa"},
+    {vTelex, "isw", "iứ"},
+    {vSimpleTelex1, "uowo", "uô"},
+
+    {vTelex, "huow khuow thuowr huowng huowu", "huơ khuơ thuở hương hươu"},
+    {vTelex, "THUOWR", "THUỞ"},
+    {vTelex, "ngoaos", "ngoáo"},
+    {vTelex, "ddawsk lawsk hawk ", "đắk lắk hawk ", true, true},
+    {vVNI, "dieng961 duom975 doat95", "điếng đượm đoạt"},
+
+    {vTelex, "tv,tv.tv ", "tiếng Việt,tiếng Việt.tiếng Việt ", true, true, true},
+    {vTelex, "wd ass ", "window macro ", true, true, true},
 };
 
-Uint16 keyCode(char key) {
-    constexpr Uint16 letters[] = {
-        KEY_A, KEY_B, KEY_C, KEY_D, KEY_E, KEY_F, KEY_G, KEY_H, KEY_I,
-        KEY_J, KEY_K, KEY_L, KEY_M, KEY_N, KEY_O, KEY_P, KEY_Q, KEY_R,
-        KEY_S, KEY_T, KEY_U, KEY_V, KEY_W, KEY_X, KEY_Y, KEY_Z,
-    };
-    constexpr Uint16 digits[] = {
-        KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9,
-    };
-    if (key >= 'a' && key <= 'z') {
-        return letters[key - 'a'];
+Uint32 keyCode(char key) {
+    if (key == '<') {
+        return KEY_DELETE;
     }
-    if (key >= '0' && key <= '9') {
-        return digits[key - '0'];
-    }
-    assert(key == ' ');
-    return KEY_SPACE;
+    const auto found = _characterMap.find(static_cast<Uint32>(key));
+    assert(found != _characterMap.end());
+    return found->second;
+}
+
+wchar_t toCharacter(Uint32 data) {
+    const auto character = (data & (PURE_CHARACTER_MASK | CHAR_CODE_MASK))
+        ? (data & CHAR_MASK) : keyCodeToCharacter(data);
+    assert(character != 0);
+    return static_cast<wchar_t>(character);
 }
 
 std::string type(const TestCase& test) {
@@ -83,12 +121,12 @@ std::string type(const TestCase& test) {
     vFreeMark = 0;
     vCodeTable = 0;
     vSwitchKeyStatus = 0;
-    vCheckSpelling = 1;
+    vCheckSpelling = test.checkSpelling;
     vUseModernOrthography = 1;
     vQuickTelex = 0;
-    vRestoreIfWrongSpelling = 0;
+    vRestoreIfWrongSpelling = test.restoreIfWrong;
     vFixRecommendBrowser = 0;
-    vUseMacro = 0;
+    vUseMacro = test.useMacro;
     vUseMacroInEnglishMode = 0;
     vAutoCapsMacro = 0;
     vUseSmartSwitchKey = 0;
@@ -106,25 +144,32 @@ std::string type(const TestCase& test) {
 
     std::wstring buffer;
     for (char key : test.input) {
-        vKeyHandleEvent(vKeyEvent::Keyboard, vKeyEventState::KeyDown, keyCode(key));
+        vKeyHandleEvent(vKeyEvent::Keyboard, vKeyEventState::KeyDown, static_cast<Uint16>(keyCode(key)),
+                        keyCode(key) & CAPS_MASK ? 1 : 0);
         if (state->code == vDoNothing) {
-            buffer.push_back(key);
+            if (key == '<') {
+                buffer.pop_back();
+            } else {
+                buffer.push_back(key);
+            }
             continue;
         }
 
-        assert(state->code == vWillProcess || state->code == vRestore ||
-               state->code == vRestoreAndStartNewSession);
         assert(state->backspaceCount <= buffer.size());
         assert(state->newCharCount <= MAX_BUFF);
         buffer.resize(buffer.size() - state->backspaceCount);
 
+        if (state->code == vReplaceMaro) {
+            for (const auto data : state->macroData) {
+                buffer.push_back(toCharacter(data));
+            }
+            buffer.push_back(key);
+            continue;
+        }
+
         // The macOS hook emits the replacement characters in reverse order.
         for (int i = state->newCharCount - 1; i >= 0; --i) {
-            const auto data = state->charData[i];
-            const auto character = (data & (PURE_CHARACTER_MASK | CHAR_CODE_MASK))
-                ? (data & CHAR_MASK) : keyCodeToCharacter(data);
-            assert(character != 0);
-            buffer.push_back(static_cast<wchar_t>(character));
+            buffer.push_back(toCharacter(state->charData[i]));
         }
         if (state->code == vRestore || state->code == vRestoreAndStartNewSession) {
             buffer.push_back(key);
@@ -158,13 +203,28 @@ bool spaceAfterDeleteIsNormalKey() {
     return HookState.code == vDoNothing && HookState.extCode == 3;
 }
 
+// Caps Lock only changes letters: a restored "3" must not become "#".
+bool capsLockKeepsDigits() {
+    type({vVNI, "", "", true, true});
+    for (Uint16 key : {KEY_A, KEY_6, KEY_K, KEY_3}) {
+        vKeyHandleEvent(vKeyEvent::Keyboard, vKeyEventState::KeyDown, key, 2);
+    }
+    press(KEY_SPACE);
+    return HookState.code == vRestore && HookState.newCharCount == 4 &&
+           keyCodeToCharacter(HookState.charData[0]) == '3' && keyCodeToCharacter(HookState.charData[3]) == 'A';
+}
+
 } // namespace
 
 int main() {
     int passed = 0;
     int failed = 0;
+    addMacro("tv", "tiếng Việt");
+    addMacro("ưd", "window");
+    addMacro("as", "macro");
     for (const auto& [name, check] : {std::pair{"click drops misspelled word", clickDropsMisspelledWord},
-                                      std::pair{"space after delete", spaceAfterDeleteIsNormalKey}}) {
+                                      std::pair{"space after delete", spaceAfterDeleteIsNormalKey},
+                                      std::pair{"caps lock keeps digits", capsLockKeepsDigits}}) {
         if (check()) {
             ++passed;
         } else {
