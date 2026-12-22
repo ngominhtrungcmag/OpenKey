@@ -28,6 +28,8 @@ int vRememberCode;
 int vOtherLanguage;
 int vTempOffOpenKey;
 
+extern vKeyHookState HookState;
+
 namespace {
 
 struct TestCase {
@@ -134,11 +136,42 @@ std::string type(const TestCase& test) {
     return wideStringToUtf8(buffer);
 }
 
+void press(Uint16 key) {
+    vKeyHandleEvent(vKeyEvent::Keyboard, vKeyEventState::KeyDown, key);
+}
+
+// Clicking elsewhere must drop a misspelled word, or the next tone key edits text at the new caret.
+bool clickDropsMisspelledWord() {
+    type({vTelex, "aask", ""});
+    vRestoreIfWrongSpelling = 1;
+    vKeyHandleEvent(vKeyEvent::Mouse, vKeyEventState::MouseDown, 0);
+    press(KEY_A);
+    press(KEY_S);
+    return HookState.code == vWillProcess && HookState.backspaceCount == 1 && HookState.newCharCount == 1;
+}
+
+// The host reads extCode 2 as "a character was deleted", so Space must not inherit it.
+bool spaceAfterDeleteIsNormalKey() {
+    type({vTelex, "mas", ""});
+    press(KEY_DELETE);
+    press(KEY_SPACE);
+    return HookState.code == vDoNothing && HookState.extCode == 3;
+}
+
 } // namespace
 
 int main() {
     int passed = 0;
     int failed = 0;
+    for (const auto& [name, check] : {std::pair{"click drops misspelled word", clickDropsMisspelledWord},
+                                      std::pair{"space after delete", spaceAfterDeleteIsNormalKey}}) {
+        if (check()) {
+            ++passed;
+        } else {
+            ++failed;
+            std::cerr << "FAIL " << name << "\n";
+        }
+    }
     for (const auto& test : tests) {
         const auto actual = type(test);
         if (actual == test.expected) {
