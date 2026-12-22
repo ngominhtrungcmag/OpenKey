@@ -29,7 +29,7 @@
 }
 
 - (IBAction)onHomePage:(id)sender {
-    [[NSWorkspace sharedWorkspace] openURL: [NSURL URLWithString:@"https://github.com/tuyenvm/OpenKey"]];
+    [[NSWorkspace sharedWorkspace] openURL: [NSURL URLWithString:@"https://github.com/ngominhtrungcmag/OpenKey"]];
 }
 
 - (IBAction)onFanPage:(id)sender {

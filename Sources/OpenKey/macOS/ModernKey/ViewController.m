@@ -7,6 +7,7 @@
 //
 
 #import "ViewController.h"
+#import "OpenKey-Swift.h"
 #import "OpenKeyManager.h"
 #import "AppDelegate.h"
 #import "MyTextField.h"
@@ -83,6 +84,19 @@ extern int vPerformLayoutCompat;
         b.frame = tabViewRect;
     }
     
+    if (@available(macOS 26.0, *)) {
+        NSButton *aiButton = [NSButton buttonWithTitle:@"Sửa lỗi bằng AI…" target:[OpenKeyAI shared]
+                                               action:@selector(showSettings:)];
+        [aiButton sizeToFit];
+        NSView *content = self.tabviewPrimary.contentView;
+        [content addSubview:aiButton];
+        aiButton.translatesAutoresizingMaskIntoConstraints = NO;
+        [NSLayoutConstraint activateConstraints:@[
+            [aiButton.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-16],
+            [aiButton.centerYAnchor constraintEqualToAnchor:self.OtherLanguage.controlView.centerYAnchor]
+        ]];
+    }
+
     [self showTab:0];
     
     NSArray* inputTypeData = [[NSArray alloc] initWithObjects:@"Telex", @"VNI", @"Simple Telex 1", @"Simple Telex 2", nil];
@@ -531,7 +545,7 @@ extern int vPerformLayoutCompat;
 }
 
 - (IBAction)onSourceCode:(id)sender {
-  [[NSWorkspace sharedWorkspace] openURL: [NSURL URLWithString:@"https://github.com/tuyenvm/OpenKey"]];
+  [[NSWorkspace sharedWorkspace] openURL: [NSURL URLWithString:@"https://github.com/ngominhtrungcmag/OpenKey"]];
 }
 
 - (IBAction)onCheckNewVersionButton:(id)sender {

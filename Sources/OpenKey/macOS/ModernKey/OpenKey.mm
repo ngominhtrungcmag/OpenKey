@@ -12,6 +12,7 @@
 #import "AppDelegate.h"
 #import "ViewController.h"
 #import "OpenKeyManager.h"
+#import "OpenKey-Swift.h"
 
 #define FRONT_APP CurrentTargetApp()
 #define OTHER_CONTROL_KEY (_flag & kCGEventFlagMaskCommand) || (_flag & kCGEventFlagMaskControl) || \
@@ -44,6 +45,7 @@ NSDictionary *keyStringToKeyCodeMap = @{
 extern ViewController* viewController;
 
 extern AppDelegate* appDelegate;
+extern "C" BOOL OpenKeyIsStatusMenuEvent(CGEventRef event);
 extern int vSendKeyStepByStep;
 extern int vFixChromiumBrowser;
 extern int vPerformLayoutCompat;
@@ -149,6 +151,13 @@ extern "C" {
                                              const void *object,
                                              CFDictionaryRef userInfo) {
         UpdateCurrentInputSourceLanguage();
+        if (@available(macOS 26.0, *)) {
+            if (NSThread.isMainThread) {
+                [[OpenKeyAI shared] invalidate];
+            } else {
+                dispatch_async(dispatch_get_main_queue(), ^{ [[OpenKeyAI shared] invalidate]; });
+            }
+        }
     }
 
     void queryFrontMostApp(void);
@@ -734,6 +743,7 @@ extern "C" {
      */
     CGEventRef OpenKeyCallback(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon) {
         if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
+            if (@available(macOS 26.0, *)) [[OpenKeyAI shared] invalidate];
             [OpenKeyManager reenableEventTap];
             return event;
         }
@@ -753,6 +763,22 @@ extern "C" {
            _keycode = ConvertEventToKeyboadLayoutCompatKeyCode(event, _keycode);
         }
         
+        if (@available(macOS 26.0, *)) {
+            OpenKeyAI *ai = [OpenKeyAI shared];
+            if (ai.watchesActivity &&
+                (type == kCGEventKeyDown || type == kCGEventLeftMouseDown || type == kCGEventRightMouseDown ||
+                 type == kCGEventLeftMouseDragged || type == kCGEventRightMouseDragged ||
+                 (type == kCGEventFlagsChanged && (_flag & (kCGEventFlagMaskCommand | kCGEventFlagMaskControl |
+                                                           kCGEventFlagMaskAlternate))))) {
+                if (ai.hasTypingSuggestion && OpenKeyIsStatusMenuEvent(event)) {
+                    // Keep the completed suggestion available for explicit review from OpenKey's own menu.
+                    [ai cancelActivity];
+                } else {
+                    [ai invalidate];
+                }
+            }
+        }
+
         //switch language shortcut; convert hotkey
         if (type == kCGEventKeyDown) {
             if (GET_SWITCH_KEY(vSwitchKeyStatus) != _keycode && GET_SWITCH_KEY(convertToolHotKey) != _keycode) {
@@ -851,6 +877,14 @@ extern "C" {
                             _keycode,
                             _flag & kCGEventFlagMaskShift ? 1 : (_flag & kCGEventFlagMaskAlphaShift ? 2 : 0),
                             OTHER_CONTROL_KEY);
+            if (@available(macOS 26.0, *)) {
+                if (_keycode == KEY_SPACE && !(OTHER_CONTROL_KEY) && !(_flag & kCGEventFlagMaskShift) &&
+                    (vCodeTable == 0 || vCodeTable == 3) &&
+                    (pData->code == vDoNothing || pData->code == vRestore) &&
+                    [[OpenKeyAI shared] acceptsTypingTarget:(pid_t)_targetUnixPid]) {
+                    [[OpenKeyAI shared] keyboardActivityWithWordFinished:YES];
+                }
+            }
             if (pData->code == vDoNothing) { //do nothing
                 if (IS_DOUBLE_CODE(vCodeTable)) { //VNI
                     if (pData->extCode == 1) { //break key
