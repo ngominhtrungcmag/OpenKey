@@ -1,0 +1,16 @@
+name: macOS
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test typing engine
+        run: Tests/run.sh
+      - name: Build OpenKey
+        run: xcodebuild -project Sources/OpenKey/macOS/OpenKey.xcodeproj -scheme OpenKey -configuration Release CODE_SIGNING_ALLOWED=NO build
