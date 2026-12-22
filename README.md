@@ -61,6 +61,16 @@ Bộ gõ tiếng Việt mới cho macOS, sử dụng kỹ thuật `Backspace`. L
 
 [Changelog](https://github.com/tuyenvm/OpenKey/blob/master/CHANGELOG.md)
 
+## Gợi ý chính tả bằng AI trên macOS 26 trở lên
+
+Tính năng mặc định tắt. Trong menu OpenKey, mở **Gợi ý chính tả bằng AI**, chọn chế độ rồi bật **Cho phép trong** cho từng ứng dụng. OpenKey chỉ đọc đoạn ngắn trong tài liệu TextEdit đã lưu hoặc vùng soạn tin nhắn Zalo đã xác minh. Ứng dụng chưa được cho phép, trường nhập chưa xác minh và Secure Input đều chặn việc đọc.
+
+- Để kiểm tra thủ công, bôi đen một đoạn ngắn và chọn **Kiểm tra văn bản đã chọn…**.
+- Các chế độ khi gõ lần lượt xét lỗi đã biết ở từ cuối, chính tả và dấu ở từ cuối, hoặc nhiều từ theo ngữ cảnh. Chọn **Xem gợi ý khi gõ…** để xem kết quả còn hiệu lực.
+- Mọi chế độ đều đưa ra gợi ý. Chỉ nút **Sao chép đề xuất** mới ghi vào bộ nhớ tạm để bạn tự dán. OpenKey không lưu hay ghi nhật ký nội dung. Gợi ý dùng mô hình cần Apple Intelligence trên thiết bị hỗ trợ tiếng Việt.
+
+Chạy `bash Tests/run-ai.sh` để kiểm tra bằng dữ liệu giả lập. Khi đo trên thiết bị, dùng mẫu văn bản giả trong trình soạn thảo thử nghiệm. Trong Instruments, lọc signpost theo subsystem `org.openkey` và category `AIProofreading` để xem thời gian AX, tra từ điển, phản hồi mô hình và sự kiện hủy. Các signpost chỉ chứa tên sự kiện và thời gian.
+
 ## Cài đặt:
 **Cài đặt thủ công:**  
 Tải bản OpenKey mới nhất từ [đây](https://github.com/tuyenvm/OpenKey/releases/latest), mở file `dmg` ra rồi kéo thả `OpenKey.app` vào thư mục `Application`.

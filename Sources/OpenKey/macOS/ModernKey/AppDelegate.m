@@ -15,6 +15,7 @@
 #import "AppDelegate.h"
 #import "ViewController.h"
 #import "OpenKeyManager.h"
+#import "OpenKey-Swift.h"
 #import "MJAccessibilityUtils.h"
 
 AppDelegate* appDelegate;
@@ -62,7 +63,7 @@ extern int convertToolHotKey;
 extern bool convertToolDontAlertWhenCompleted;
 
 @interface AppDelegate () <NSMenuDelegate>
-
+- (BOOL)isStatusMenuEvent:(CGEventRef)event;
 @end
 
 
@@ -74,8 +75,10 @@ extern bool convertToolDontAlertWhenCompleted;
     
     NSStatusItem *statusItem;
     NSMenu *theMenu;
+    BOOL _statusMenuTracking;
     
     NSMenuItem* menuInputMethod;
+    NSMenuItem* menuAI;
     
     NSMenuItem* mnuTelex;
     NSMenuItem* mnuVNI;
@@ -309,7 +312,12 @@ NSMenuItem* mnuSecureInputRelaunchApp;
     mnuQuickConvert = [theMenu addItemWithTitle:@"Chuyển mã nhanh" action:@selector(onQuickConvert) keyEquivalent:@""];
     
     [theMenu addItem:[NSMenuItem separatorItem]];
-    
+
+    if (@available(macOS 26.0, *)) {
+        menuAI = [theMenu addItemWithTitle:@"Gợi ý chính tả bằng AI" action:nil keyEquivalent:@""];
+        menuAI.submenu = [[OpenKeyAI shared] menu];
+    }
+
     [theMenu addItemWithTitle:@"Bảng điều khiển..." action:@selector(onControlPanelSelected) keyEquivalent:@""];
     [theMenu addItemWithTitle:@"Gõ tắt..." action:@selector(onMacroSelected) keyEquivalent:@""];
     [theMenu addItemWithTitle:@"Giới thiệu" action:@selector(onAboutSelected) keyEquivalent:@""];
@@ -510,6 +518,7 @@ NSMenuItem* mnuSecureInputRelaunchApp;
 }
 
 -(void)onImputMethodChanged:(BOOL)willNotify {
+    if (@available(macOS 26.0, *)) [[OpenKeyAI shared] invalidate];
     NSInteger intInputMethod = [[NSUserDefaults standardUserDefaults] integerForKey:@"InputMethod"];
     if (intInputMethod == 0)
         intInputMethod = 1;
@@ -536,6 +545,7 @@ NSMenuItem* mnuSecureInputRelaunchApp;
 }
 
 - (void)onInputTypeSelectedIndex:(int)index {
+    if (@available(macOS 26.0, *)) [[OpenKeyAI shared] invalidate];
     BOOL inputTypeChanged = vInputType != index;
     [[NSUserDefaults standardUserDefaults] setInteger:index forKey:@"InputType"];
     vInputType = index;
@@ -548,6 +558,7 @@ NSMenuItem* mnuSecureInputRelaunchApp;
 }
 
 - (void)onCodeTableChanged:(int)index {
+    if (@available(macOS 26.0, *)) [[OpenKeyAI shared] invalidate];
     [[NSUserDefaults standardUserDefaults] setInteger:index forKey:@"CodeTable"];
     vCodeTable = index;
     [self fillData];
@@ -676,8 +687,31 @@ NSMenuItem* mnuSecureInputRelaunchApp;
 
 -(void)menuWillOpen:(NSMenu *)menu {
     if (menu == theMenu) {
+        _statusMenuTracking = YES;
+        if (@available(macOS 26.0, *)) {
+            menuAI.submenu = [[OpenKeyAI shared] menu];
+        }
         [self checkSecureInputNow];
     }
+}
+
+-(void)menuDidClose:(NSMenu *)menu {
+    if (menu == theMenu) _statusMenuTracking = NO;
+}
+
+- (BOOL)isStatusMenuEvent:(CGEventRef)event {
+    if (_statusMenuTracking &&
+        CGEventGetIntegerValueField(event, kCGEventTargetUnixProcessID) == NSProcessInfo.processInfo.processIdentifier) {
+        return YES;
+    }
+    CGEventType type = CGEventGetType(event);
+    if (type != kCGEventLeftMouseDown && type != kCGEventRightMouseDown) return NO;
+    NSStatusBarButton *button = statusItem.button;
+    NSScreen *primary = NSScreen.screens.firstObject;
+    if (button.window == nil || primary == nil) return NO;
+    NSRect frame = [button.window convertRectToScreen:[button convertRect:button.bounds toView:nil]];
+    CGPoint point = CGEventGetLocation(event);
+    return NSPointInRect(NSMakePoint(point.x, NSMaxY(primary.frame) - point.y), frame);
 }
 
 -(void)checkSecureInputNow {
@@ -1023,3 +1057,7 @@ NSMenuItem* mnuSecureInputRelaunchApp;
                                                                name: NSWorkspaceDidActivateApplicationNotification object: NULL];
 }
 @end
+
+BOOL OpenKeyIsStatusMenuEvent(CGEventRef event) {
+    return [appDelegate isStatusMenuEvent:event];
+}
