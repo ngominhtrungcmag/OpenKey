@@ -655,7 +655,7 @@ NSMenuItem* mnuSecureInputRelaunchApp;
 
 -(void)activeAppChanged: (NSNotification*)note {
     if ([OpenKeyManager isInited]) {
-        if (vUseSmartSwitchKey) {
+        if (vUseSmartSwitchKey || vRememberCode) {
             OnActiveAppChanged();
         } else {
             queryFrontMostApp();
