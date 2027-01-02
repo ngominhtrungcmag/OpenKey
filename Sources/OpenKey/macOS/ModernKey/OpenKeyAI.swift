@@ -13,6 +13,33 @@ enum OpenKeyAIEditor: String, CaseIterable {
     var title: String { self == .textEdit ? "TextEdit" : "Zalo" }
 }
 
+// The menu explains the existing eligibility policy without reading editor content.
+// Keep the same policy gates in the request pipeline; this is presentation state only.
+enum OpenKeyAIMenuState: Equatable {
+    case off, secureInput, unsupportedEditor, needsOptIn(OpenKeyAIEditor), presenting, ready
+
+    static func resolve(mode: Int, secureInput: Bool, editor: OpenKeyAIEditor?,
+                        optedIn: Set<OpenKeyAIEditor>, presentationOpen: Bool) -> Self {
+        guard mode != 0 else { return .off }
+        guard !secureInput else { return .secureInput }
+        guard let editor else { return .unsupportedEditor }
+        guard optedIn.contains(editor) else { return .needsOptIn(editor) }
+        guard !presentationOpen else { return .presenting }
+        return .ready
+    }
+
+    var statusTitle: String? {
+        switch self {
+        case .off: return "Chọn chế độ để bật gợi ý AI"
+        case .secureInput: return "Secure Input đang chặn kiểm tra"
+        case .unsupportedEditor: return "Mở TextEdit hoặc Zalo để kiểm tra"
+        case .needsOptIn(let editor): return "Bật “Cho phép trong \(editor.title)” để kiểm tra"
+        case .presenting: return "Đang mở hộp gợi ý"
+        case .ready: return nil
+        }
+    }
+}
+
 private let aiTiming = OSSignposter(subsystem: "org.openkey", category: "AIProofreading")
 
 struct OpenKeyAIAX {
@@ -229,10 +256,14 @@ public final class OpenKeyAI: NSObject {
         )
     }
 
-    private func eligibleApp() -> (NSRunningApplication, OpenKeyAIEditor)? {
+    private func supportedFrontApp() -> (NSRunningApplication, OpenKeyAIEditor)? {
         guard let app = NSWorkspace.shared.frontmostApplication, app.isActive, !app.isTerminated,
-              let bundle = app.bundleIdentifier, let editor = OpenKeyAIEditor(rawValue: bundle),
-              optedIn.contains(editor) else { return nil }
+              let bundle = app.bundleIdentifier, let editor = OpenKeyAIEditor(rawValue: bundle) else { return nil }
+        return (app, editor)
+    }
+
+    private func eligibleApp() -> (NSRunningApplication, OpenKeyAIEditor)? {
+        guard let (app, editor) = supportedFrontApp(), optedIn.contains(editor) else { return nil }
         return (app, editor)
     }
 
@@ -302,10 +333,19 @@ public final class OpenKeyAI: NSObject {
             item.representedObject = editor.rawValue
             item.state = optedIn.contains(editor) ? .on : .off
         }
-        guard includeActions, mode != 0, eligibleApp() != nil else { return menu }
+        guard includeActions else { return menu }
         menu.addItem(.separator())
+        let state = OpenKeyAIMenuState.resolve(mode: mode, secureInput: IsSecureEventInputEnabled(),
+                                               editor: supportedFrontApp()?.1,
+                                               optedIn: optedIn, presentationOpen: presentationOpen)
+        if let status = state.statusTitle {
+            menu.addItem(withTitle: status, action: nil, keyEquivalent: "").isEnabled = false
+            return menu
+        }
         if latest != nil {
             menu.addItem(withTitle: "Xem gợi ý khi gõ…", action: #selector(showLatest), keyEquivalent: "").target = self
+        } else if mode >= 2 {
+            menu.addItem(withTitle: "Chưa có gợi ý khi gõ", action: nil, keyEquivalent: "").isEnabled = false
         }
         menu.addItem(withTitle: "Kiểm tra văn bản đã chọn…", action: #selector(checkSelection), keyEquivalent: "").target = self
         return menu

@@ -55,6 +55,7 @@ Bộ gõ tiếng Việt mới cho macOS, sử dụng kỹ thuật `Backspace`. L
 - **Công cụ chuyển mã:** (Bản 1.4 về sau) hỗ trợ chuyển mã qua lại văn bản, thích hợp cho việc chuyển đổi văn bản cũ viết bằng VNI, TCVN3 qua Unicode,... Hỗ trợ cấu hình phím tắt chuyển mã nhanh, bảng cấu hình tùy chọn chuyển mã.
 - **Tự ghi nhớ bảng mã theo ứng dụng:** (Bản 2.0.1 về sau) Phù hợp cho các bạn dùng Photoshop, CAD,... với các bảng mã VNI, TCVN3. OpenKey tự ghi nhớ ứng dụng nào dùng bảng mã nào để lần sau sử dụng Photoshop, CAD,... OpenKey có thể tự chuyển sang bảng mã đó.
 - **Cảnh báo Secure Input trên macOS:** (Bản 2.0.6 về sau) Tự động phát hiện khi cơ chế Secure Input của macOS đang chặn bộ gõ (kết hợp `IOKit`, quét ô mật khẩu `AXSecureTextField` qua Accessibility và ghi nhớ ứng dụng kích hoạt ban đầu để bắt đúng thủ phạm kể cả khi macOS báo nhầm `loginwindow`). Hiển thị biểu tượng `⚠` trên thanh menu bar, banner cảnh báo không cướp focus và nút mở thẳng cửa sổ ứng dụng đang giữ ô mật khẩu.
+- Khi dùng lệnh **Thoát & mở lại** ứng dụng đang giữ Secure Input, hộp thoại cảnh báo mất nội dung chưa lưu. **Huỷ** là lựa chọn mặc định; chỉ chọn rõ **Thoát & mở lại** mới tiếp tục.
 - **Tự phục hồi Event Tap & tương thích Chrome Remote Desktop:** (Bản 2.0.6 về sau) Tự động kích hoạt lại `CGEventTap` khi bị timeout/wake, giữ độ ưu tiên thấp độ trễ (`NSActivityLatencyCritical`), và tránh lỗi đóng băng/hiện thông báo ngắt kết nối khi gõ có dấu qua Chrome Remote Desktop.
 - ...
 
@@ -64,6 +65,8 @@ Bộ gõ tiếng Việt mới cho macOS, sử dụng kỹ thuật `Backspace`. L
 ## Gợi ý chính tả bằng AI trên macOS 26 trở lên
 
 Tính năng mặc định tắt. Trong menu OpenKey, mở **Gợi ý chính tả bằng AI**, chọn chế độ rồi bật **Cho phép trong** cho từng ứng dụng. OpenKey chỉ đọc đoạn ngắn trong tài liệu TextEdit đã lưu hoặc vùng soạn tin nhắn Zalo đã xác minh. Ứng dụng chưa được cho phép, trường nhập chưa xác minh và Secure Input đều chặn việc đọc.
+
+Trong Bảng điều khiển, nút **Gợi ý AI…** mở các tùy chọn; tính năng chỉ gợi ý, không tự sửa văn bản. Menu AI hiển thị lý do khi đang tắt, ứng dụng không được hỗ trợ hoặc chưa cấp phép, hoặc Secure Input đang chặn kiểm tra. Khi không có gợi ý lúc gõ, menu cũng ghi rõ trạng thái thay vì im lặng.
 
 - Để kiểm tra thủ công, bôi đen một đoạn ngắn và chọn **Kiểm tra văn bản đã chọn…**.
 - Các chế độ khi gõ lần lượt xét lỗi đã biết ở từ cuối, chính tả và dấu ở từ cuối, hoặc nhiều từ theo ngữ cảnh. Chọn **Xem gợi ý khi gõ…** để xem kết quả còn hiệu lực.

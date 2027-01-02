@@ -85,8 +85,9 @@ extern int vPerformLayoutCompat;
     }
     
     if (@available(macOS 26.0, *)) {
-        NSButton *aiButton = [NSButton buttonWithTitle:@"Sửa lỗi bằng AI…" target:[OpenKeyAI shared]
+        NSButton *aiButton = [NSButton buttonWithTitle:@"Gợi ý AI…" target:[OpenKeyAI shared]
                                                action:@selector(showSettings:)];
+        aiButton.toolTip = @"Gợi ý chính tả bằng AI; không tự sửa văn bản.";
         [aiButton sizeToFit];
         NSView *content = self.tabviewPrimary.contentView;
         [content addSubview:aiButton];

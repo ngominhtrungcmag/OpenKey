@@ -17,6 +17,7 @@
 #import "OpenKeyManager.h"
 #import "OpenKey-Swift.h"
 #import "MJAccessibilityUtils.h"
+#import "SecureInputRelaunchAlert.h"
 
 AppDelegate* appDelegate;
 extern ViewController* viewController;
@@ -863,14 +864,9 @@ NSMenuItem* mnuSecureInputRelaunchApp;
     }
     [self hideSecureInputToast];
 
-    NSAlert *alert = [[NSAlert alloc] init];
-    alert.alertStyle = NSAlertStyleWarning;
-    alert.messageText = [NSString stringWithFormat:@"Thoát và mở lại %@?", app.localizedName];
-    alert.informativeText = @"Ứng dụng sẽ được thoát bình thường (như ⌘Q) rồi mở lại để nhả Secure Input. Nội dung chưa lưu (ví dụ form đang điền) có thể bị mất.";
-    [alert addButtonWithTitle:@"Thoát & mở lại"];
-    [alert addButtonWithTitle:@"Huỷ"];
+    NSAlert *alert = OpenKeySecureInputRelaunchAlert(app.localizedName);
     [NSApp activateIgnoringOtherApps:YES];
-    if ([alert runModal] != NSAlertFirstButtonReturn) {
+    if (!OpenKeyDidConfirmSecureInputRelaunch([alert runModal])) {
         return;
     }
 
