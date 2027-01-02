@@ -13,6 +13,7 @@
 #import "ViewController.h"
 #import "OpenKeyManager.h"
 #import "OpenKey-Swift.h"
+#import "SafariInput.h"
 
 #define KEY_GLOBE 179 //Globe key on Apple keyboards, no kVK_ constant
 #define FRONT_APP CurrentTargetApp()
@@ -330,13 +331,16 @@ extern "C" {
 
     BOOL shouldUseRecommendWorkaround(NSString* topApp) {
         if (!vFixRecommendBrowser) return false;
+        if (isSafari(topApp)) {
+            return safariHasCompletion((pid_t)_targetUnixPid, pData->backspaceCount);
+        }
         if (isSpotlightVisible()) return false;
         if (topApp == nil) return true;
         return ![_recommendWorkaroundDisabledApp containsObject:topApp];
     }
 
     BOOL shouldUseSelectionReplacement(NSString* topApp) {
-        if (topApp == nil) return false;
+        if (topApp == nil || isSafari(topApp)) return false;
         return isSpotlightVisible() || [_recommendWorkaroundDisabledApp containsObject:topApp];
     }
     
@@ -708,7 +712,7 @@ extern "C" {
             }
         }
         //send real data
-        if (!vSendKeyStepByStep) {
+        if (!vSendKeyStepByStep && !isSafari(FRONT_APP)) {
             SendNewCharString(true);
         } else {
             for (int i = 0; i < pData->macroData.size(); i++) {
@@ -851,9 +855,12 @@ extern "C" {
         _targetUnixPid = CGEventGetIntegerValueField(event, kCGEventTargetUnixProcessID);
         _targetPsn = CGEventGetIntegerValueField(event, kCGEventTargetProcessSerialNumber);
         if (type == kCGEventKeyDown && _targetUnixPid != 0 && (pid_t)_targetUnixPid != _cachedTargetPid) {
+            NSString *previousApp = _cachedTargetBundleId;
             _cachedTargetPid = (pid_t)_targetUnixPid;
             NSRunningApplication *targetApp = [NSRunningApplication runningApplicationWithProcessIdentifier:_cachedTargetPid];
             _cachedTargetBundleId = targetApp.bundleIdentifier;
+            // A keyboard-driven app switch may have no mouse event to clear the word.
+            if (isSafari(previousApp) || isSafari(_cachedTargetBundleId)) RequestNewSession();
         }
         
         //If is in english mode
@@ -921,7 +928,7 @@ extern "C" {
             } else if (pData->code == vWillProcess || pData->code == vRestore || pData->code == vRestoreAndStartNewSession) { //handle result signal
                 
                 //fix autocomplete
-                if (shouldUseRecommendWorkaround(FRONT_APP) && pData->extCode != 4) {
+                if ((pData->extCode != 4 || isSafari(FRONT_APP)) && shouldUseRecommendWorkaround(FRONT_APP)) {
                     if (vFixChromiumBrowser && [_unicodeCompoundApp containsObject:FRONT_APP]) {
                         if (pData->backspaceCount > 0) {
                             SendShiftAndLeftArrow();
@@ -950,7 +957,8 @@ extern "C" {
                 }
                 
                 //send new character
-                if (!vSendKeyStepByStep) {
+                // Some WebKit editors drop part of a multi-character keyboard event.
+                if (!vSendKeyStepByStep && !isSafari(FRONT_APP)) {
                     SendNewCharString();
                 } else {
                     if (pData->newCharCount > 0 && pData->newCharCount <= MAX_BUFF) {
