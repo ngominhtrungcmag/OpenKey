@@ -13,9 +13,35 @@ final class PolicyTests: XCTestCase {
             return id
         }
         XCTAssertEqual(Set(choices), ["com.apple.TextEdit", "com.vng.zalo"])
+        let statusItem = items.last
+        XCTAssertEqual(statusItem?.title, OpenKeyAIMenuState.off.statusTitle)
+        XCTAssertEqual(statusItem?.isEnabled, false)
+        XCTAssertNil(statusItem?.action)
         XCTAssertFalse(ai.watchesActivity)
         XCTAssertFalse(ai.acceptsTypingTarget(ProcessInfo.processInfo.processIdentifier))
         XCTAssertFalse(ai.hasTypingSuggestion)
+    }
+
+    func testMenuExplainsBlockedActionsWithoutRequestingContent() {
+        let both: Set<OpenKeyAIEditor> = [.textEdit, .zalo]
+        for mode in 0...4 {
+            let blocked = OpenKeyAIMenuState.resolve(mode: mode, secureInput: true,
+                                                      editor: .textEdit, optedIn: both, presentationOpen: false)
+            XCTAssertEqual(blocked, mode == 0 ? .off : .secureInput)
+            XCTAssertNotNil(blocked.statusTitle)
+        }
+        XCTAssertEqual(OpenKeyAIMenuState.resolve(mode: 1, secureInput: false, editor: nil,
+                                                  optedIn: both, presentationOpen: false), .unsupportedEditor)
+        XCTAssertEqual(OpenKeyAIMenuState.resolve(mode: 2, secureInput: false, editor: .zalo,
+                                                  optedIn: [.textEdit], presentationOpen: false), .needsOptIn(.zalo))
+        XCTAssertEqual(OpenKeyAIMenuState.resolve(mode: 3, secureInput: false, editor: .textEdit,
+                                                  optedIn: both, presentationOpen: true), .presenting)
+        for mode in 1...4 {
+            let ready = OpenKeyAIMenuState.resolve(mode: mode, secureInput: false, editor: .textEdit,
+                                                   optedIn: both, presentationOpen: false)
+            XCTAssertEqual(ready, .ready)
+            XCTAssertNil(ready.statusTitle)
+        }
     }
 
     func testRejectsTechnicalTextAndUnfinishedWords() {
